@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>视频合集加工流水线</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft YaHei",system-ui,-apple-system,Segoe UI,sans-serif;background:#0f172a;color:#e2e8f0;font-size:14px}
+.wrap{max-width:1120px;margin:0 auto;padding:22px 20px 40px}
+h1{margin:0;font-size:21px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+h1 em{font-style:normal;font-size:12px;color:#64748b;font-weight:400}
+.pill{font-size:12px;padding:2px 10px;border-radius:20px;background:#1e293b;color:#93c5fd;border:1px solid #334155}
+.sub{color:#94a3b8;margin:6px 0 16px;font-size:12.5px}
+.card{background:#1e293b;border:1px solid #334155;border-radius:14px;padding:18px;margin-bottom:14px}
+.summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:#0b1220;border:1px solid #1e293b;border-radius:11px;padding:10px 13px}
+.kpi b{display:block;font-size:19px;color:#e2e8f0;margin-top:2px;word-break:break-all}
+.kpi span{font-size:11.5px;color:#64748b}
+.tabs{display:flex;gap:6px;margin-bottom:14px;border-bottom:1px solid #334155}
+.tab{padding:8px 16px;cursor:pointer;color:#94a3b8;border-bottom:2px solid transparent;font-size:13px}
+.tab.on{color:#e2e8f0;border-bottom-color:#7c3aed}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px}
+.dirbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#0b1220;border:1px solid #263449;border-radius:10px;padding:7px 10px;margin-bottom:10px;font-size:11.5px}
+.dirbar .lab{color:#64748b;flex:0 0 auto}
+.dirbar .val{color:#93c5fd;font-family:Consolas,Monaco,monospace;word-break:break-all;cursor:pointer;flex:1 1 180px}
+.dirbar .val:hover{text-decoration:underline}
+.dirbar .sep{width:1px;height:16px;background:#263449}
+.dirbar .tinbtn{padding:3px 10px;font-size:11px;border-radius:6px;background:#1e3a5f;color:#bfdbfe;border:1px solid #2d4a6b}
+.dirbar .tinbtn:hover{background:#1d4ed8;border-color:#3b82f6;color:#fff}
+.srcbox{background:#0b1220;border:1px solid #3b4a63;border-radius:12px;padding:14px;margin-bottom:16px}
+.srcbox.attn{border-color:#f59e0b;box-shadow:0 0 0 1px rgba(245,158,11,.35)}
+.srchead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:14px}
+.srchead b{font-weight:600;color:#e2e8f0}
+.srchead .grow{flex:1}
+.seg{display:flex;background:#111c30;border:1px solid #334155;border-radius:9px;overflow:hidden}
+.segbtn{background:transparent;color:#94a3b8;padding:6px 14px;font-size:12.5px;border-radius:0;font-weight:500}
+.segbtn.on{background:#312e81;color:#e9d5ff}
+.statedot{font-size:12px;color:#4ade80}
+.statedot.warn{color:#fbbf24}
+.itemsbox{margin-top:12px;border-top:1px dashed #334155;padding-top:10px}
+.itemshead{font-size:12px;color:#94a3b8;margin-bottom:6px}
+.itemslist{max-height:158px;overflow:auto;font-size:12px;line-height:1.75;color:#cbd5e1;font-family:Consolas,Monaco,monospace}
+.itemslist .ok{color:#4ade80}
+.step{border:1px solid #334155;border-radius:12px;padding:12px;background:#0b1220;cursor:pointer;transition:.15s;position:relative}
+.step:hover{border-color:#7c3aed}
+.step.sel{border-color:#7c3aed;background:#1e1b4b;box-shadow:0 0 0 1px #7c3aed inset}
+.step .top{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#64748b}
+.step .t{font-size:14.5px;font-weight:600;margin:6px 0 4px}
+.step .d{font-size:11.5px;color:#94a3b8;line-height:1.45;min-height:34px}
+.step .mini{margin-top:8px;width:100%;padding:5px 0;font-size:12px;border-radius:7px;background:#1f2937;color:#cbd5e1;border:1px solid #334155}
+.step .mini:hover{background:#312e81;border-color:#7c3aed;color:#e9d5ff}
+.step .art{margin-top:8px;border-top:1px dashed #334155;padding-top:8px;display:none}
+.step .art.show{display:block}
+.step .art .lbl{font-size:10.5px;color:#64748b;letter-spacing:.4px}
+.step .art .p{font-size:11px;color:#93c5fd;font-family:Consolas,Monaco,monospace;word-break:break-all;line-height:1.4;margin:2px 0 6px;cursor:pointer}
+.step .art .p:hover{text-decoration:underline}
+.step .art .meta{font-size:10.5px;color:#4ade80;margin-bottom:6px}
+.step .art .meta.bad{color:#f87171}
+.step .art .samp{font-size:10.5px;color:#a78bfa;margin-bottom:6px;cursor:pointer;word-break:break-all;line-height:1.4}
+.step .art .samp:hover{color:#c4b5fd;text-decoration:underline}
+.step .art .ops{display:flex;gap:6px}
+.step .art .ops button{flex:1;padding:4px 0;font-size:11px;border-radius:6px;background:#1e3a5f;color:#bfdbfe;border:1px solid #2d4a6b}
+.step .art .ops button:hover{background:#1d4ed8;border-color:#3b82f6;color:#fff}
+.badge{font-size:10.5px;padding:0 6px;border-radius:20px;margin-left:auto}
+.online{background:#7c2d12;color:#fed7aa}
+.offline{background:#064e3b;color:#a7f3d0}
+.st-ok{color:#4ade80}.st-run{color:#fbbf24}.st-err{color:#f87171}.st-idle{color:#64748b}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{cursor:pointer;border:0;border-radius:9px;padding:9px 16px;font-size:13.5px;font-weight:600;font-family:inherit}
+.primary{background:linear-gradient(90deg,#2563eb,#7c3aed);color:#fff}
+.primary:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:#334155;color:#cbd5e1}
+.ghost:hover{background:#475569}
+.danger{background:#7f1d1d;color:#fecaca}
+.bar{height:6px;border-radius:6px;background:#0b1220;overflow:hidden;margin:14px 0 8px}
+.bar>i{display:block;height:100%;background:linear-gradient(90deg,#2563eb,#7c3aed);width:0;transition:width .3s}
+.hint{color:#64748b;font-size:12px;line-height:1.6}
+.logbox{background:#0b1220;border:1px solid #1e293b;border-radius:12px;overflow:hidden}
+.loghead{display:flex;align-items:center;gap:10px;padding:8px 12px;background:#111c30;font-size:12.5px;color:#94a3b8}
+.loghead .grow{flex:1}
+.loghead button{padding:4px 10px;font-size:12px;border-radius:7px;background:#1f2937;color:#cbd5e1;border:1px solid #334155}
+pre{margin:0;padding:12px 14px;max-height:300px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12.5px;line-height:1.65;font-family:Consolas,Monaco,monospace;color:#cbd5e1}
+.logbox.folded pre{display:none}
+label{display:block;font-size:12px;color:#94a3b8;margin:10px 0 4px}
+input[type=text],select,textarea{width:100%;background:#0b1220;color:#cbd5e1;border:1px solid #334155;border-radius:9px;padding:9px 11px;font-family:inherit;font-size:13px}
+textarea.code{font-family:Consolas,monospace;font-size:12.5px;line-height:1.5;resize:vertical}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:720px){.grid2{grid-template-columns:1fr}}
+.hidden{display:none!important}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1e293b;border:1px solid #475569;color:#e2e8f0;padding:10px 18px;border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:9}
+.toast.on{opacity:1}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>视频合集加工流水线
+    <span class="pill" id="taskPill">未命名任务</span>
+    <em>链接 → 下载 → 文案 → 精校 → 整理 → 生成 → 归档</em>
+  </h1>
+  <p class="sub">单条视频或合集都支持；本地已有视频可直接跳过下载。全部在本机运行，转写复用本地 faster-whisper。</p>
+
+  <div class="summary" id="summary"></div>
+
+  <div class="card">
+    <div class="tabs">
+      <div class="tab on" id="tab-run" onclick="show('run')">运行</div>
+      <div class="tab" id="tab-cfg" onclick="show('cfg')">配置</div>
+    </div>
+
+    <!-- 运行 -->
+    <div id="pane-run">
+      <div class="srcbox" id="srcbox">
+        <div class="srchead">
+          <b>① 要加工什么？</b>
+          <div class="seg">
+            <button class="segbtn on" data-kind="url" id="kindUrl">分享链接</button>
+            <button class="segbtn" data-kind="local" id="kindLocal">本地视频</button>
+          </div>
+          <span class="grow"></span>
+          <span class="statedot warn" id="srcDot">未设置来源</span>
+        </div>
+
+        <div id="srcUrl">
+          <textarea id="s_url" class="code" rows="3" placeholder="粘贴抖音分享链接或整段分享文案，一行一个。&#10;合集链接、单条视频链接都可以；多个链接会合并成一个清单。"></textarea>
+        </div>
+
+        <div id="srcLocal" class="hidden">
+          <textarea id="s_local" class="code" rows="3" placeholder="视频文件夹或视频文件路径，一行一个。&#10;例：E:/videos/某合集&#10;例：D:/下载/第1课.mp4&#10;文件夹会扫描子目录。"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button class="ghost" id="btnPick">浏览文件夹…</button>
+            <button class="ghost" id="btnCheck">检查路径</button>
+          </div>
+          <div class="hint" id="dirHint">支持 mp4 / mov / mkv / avi / flv / webm / m4a / mp3 / wav；文件夹会连子目录一起扫描。</div>
+        </div>
+
+        <div class="row" style="margin-top:10px">
+          <input type="text" id="s_name" style="flex:0 0 230px" placeholder="任务名称（可选，用于输出命名）">
+          <button class="primary" id="btnSaveSrc">保存来源</button>
+          <button class="ghost" id="btnParseSrc">解析来源，看清单</button>
+        </div>
+
+        <div class="itemsbox hidden" id="itemsBox">
+          <div class="itemshead" id="itemsHead"></div>
+          <div class="itemslist" id="itemsList"></div>
+        </div>
+      </div>
+
+      <div class="dirbar">
+        <span class="lab">视频/文案目录</span>
+        <span class="val" id="workDirVal" title="点击复制">-</span>
+        <button class="tinbtn" id="btnOpenWork">打开</button>
+        <span class="sep"></span>
+        <span class="lab">成品目录</span>
+        <span class="val" id="outDirVal" title="点击复制">-</span>
+        <button class="tinbtn" id="btnOpenOut">打开</button>
+      </div>
+
+      <div class="steps" id="steps"></div>
+      <div class="row" style="margin:16px 0 0">
+        <button class="primary" id="btnSel">运行选中步骤</button>
+        <button class="ghost" id="btnAll">全流程运行</button>
+        <button class="ghost" id="btnStop">停止</button>
+        <button class="ghost" id="btnRefresh">刷新状态</button>
+      </div>
+      <div class="bar"><i id="progress"></i></div>
+      <div class="hint" id="statusLine">就绪</div>
+    </div>
+
+    <!-- 配置 -->
+    <div id="pane-cfg" class="hidden">
+      <div class="hint" style="margin-bottom:6px">日常只改上面这一组；分组规则、生成模板、精校词表在下面的高级区。</div>
+
+      <label>任务名称</label>
+      <input type="text" id="f_name" placeholder="例如：某某合集加工">
+      <div class="grid2">
+        <div>
+          <label>来源类型</label>
+          <select id="f_kind" onchange="syncKind()">
+            <option value="url">分享链接（在线抓取）</option>
+            <option value="local">本地视频目录（跳过下载）</option>
+          </select>
+        </div>
+        <div>
+          <label id="lbl_dep">依赖端口（本地服务）</label>
+          <input type="text" id="f_port" placeholder="8770">
+        </div>
+      </div>
+      <div id="box_url">
+        <label>分享链接 / 分享文案（单条或合集都可，支持直接粘贴整段分享文本）</label>
+        <textarea id="f_url" class="code" rows="3" placeholder="https://v.douyin.com/xxxxxx/ 或 https://www.douyin.com/collection/7xxxxxxxxxxxxxxx"></textarea>
+      </div>
+      <div id="box_local" class="hidden">
+        <label>本地视频路径（一行一个，文件夹或视频文件均可）</label>
+        <textarea id="f_local" class="code" rows="2" placeholder="E:/videos/某合集"></textarea>
+      </div>
+      <div class="grid2">
+        <div><label>工作目录（清单/文案/中间产物）</label><input type="text" id="f_work" placeholder="留空 = pipeline/work"></div>
+        <div><label>输出目录（生成的 md）</label><input type="text" id="f_out" placeholder="留空 = pipeline/output"></div>
+      </div>
+      <div class="grid2">
+        <div><label>Obsidian 库根目录</label><input type="text" id="f_vault" placeholder="E:/obsidian"></div>
+        <div><label>归档目标（库内相对路径）</label><input type="text" id="f_target" placeholder="02-项目/某合集笔记"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <label style="margin:0"><input type="checkbox" id="f_dry"> 归档只预览（dry-run）</label>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <button class="primary" id="btnSaveCfg">保存常用设置</button>
+        <button class="ghost" id="btnDry">预览归档</button>
+        <button class="danger" id="btnReal">真实写入知识库</button>
+        <button class="ghost" id="btnReset">重置运行状态</button>
+      </div>
+
+      <hr style="border:0;border-top:1px solid #334155;margin:20px 0">
+      <div class="row" style="margin-bottom:8px">
+        <select id="cfgSection" onchange="loadJson()" style="width:220px">
+          <option value="organize">整理规则 organize.json</option>
+          <option value="generate">生成模板 generate.json</option>
+          <option value="polish">精校词表 polish_rules.json</option>
+          <option value="config">完整配置 config.json</option>
+        </select>
+        <button class="ghost" id="btnSaveJson">保存该段</button>
+      </div>
+      <textarea id="jsonText" class="code" rows="14" spellcheck="false"></textarea>
+      <div class="hint" id="jsonHint"></div>
+    </div>
+  </div>
+
+  <div class="logbox" id="logbox">
+    <div class="loghead">
+      <span>运行日志</span>
+      <span class="grow"></span>
+      <span id="logCount" style="color:#64748b"></span>
+      <button id="btnFullLog">载入完整日志</button>
+      <button id="btnFold">折叠</button>
+    </div>
+    <pre id="log">（暂无日志）</pre>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let steps = [], selected = new Set(), cfgCache = null, running = false, autoScroll = true;
+let srcKind = 'url', srcState = {}, latestItems = 0, lastRes = {};
+
+function toast(msg){
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('on'), 2200);
+}
+function show(which){
+  $('pane-run').classList.toggle('hidden', which!=='run');
+  $('pane-cfg').classList.toggle('hidden', which!=='cfg');
+  $('tab-run').classList.toggle('on', which==='run');
+  $('tab-cfg').classList.toggle('on', which==='cfg');
+  if(which==='cfg') loadCfg();
+}
+async function api(url, opt){
+  const r = await fetch(url, opt);
+  let d = {};
+  try{ d = await r.json(); }catch(e){}
+  if(!r.ok && !d.error) d.error = 'HTTP ' + r.status;
+  return d;
+}
+
+/* ---------------- 数据来源 ---------------- */
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function formSource(){
+  return {kind: srcKind,
+          url: ($('s_url').value || '').trim(),
+          local_dir: ($('s_local').value || '').trim(),
+          name: ($('s_name').value || '').trim()};
+}
+function setKind(k){
+  srcKind = (k === 'local') ? 'local' : 'url';
+  document.querySelectorAll('.segbtn').forEach(b=>b.classList.toggle('on', b.dataset.kind===srcKind));
+  $('srcUrl').classList.toggle('hidden', srcKind!=='url');
+  $('srcLocal').classList.toggle('hidden', srcKind!=='local');
+  renderSrcDot();
+}
+function renderSrcDot(){
+  const f = formSource();
+  const ready = srcKind==='url' ? f.url : f.local_dir;
+  const dot = $('srcDot');
+  if(!ready){ dot.className = 'statedot warn'; dot.textContent = '未设置来源'; }
+  else if(latestItems > 0){ dot.className = 'statedot'; dot.textContent = '来源就绪 · 清单 ' + latestItems + ' 条'; }
+  else { dot.className = 'statedot warn'; dot.textContent = '来源已填 · 尚未解析'; }
+}
+function renderItems(d){
+  const n = d.items || 0;
+  latestItems = n;
+  if(!n){ $('itemsBox').classList.add('hidden'); renderSrcDot(); return; }
+  const pv = d.preview || [];
+  $('itemsBox').classList.remove('hidden');
+  $('itemsHead').innerHTML = `清单共 <b style="color:#e2e8f0">${n}</b> 条` +
+    (pv.length < n ? `（显示前 ${pv.length} 条）` : '') +
+    `　工作目录：<span style="font-family:Consolas,monospace">${esc(d.work_dir||'')}</span>`;
+  $('itemsList').innerHTML = pv.map(it=>{
+    const flag = it.has_text ? '<span class="ok"> ✓文案</span>' : (it.has_media ? '<span class="ok"> ·已下载</span>' : '');
+    return `<div>${String(it.index).padStart(3,'0')}　${esc(it.title)}${flag}</div>`;
+  }).join('');
+  renderSrcDot();
+}
+async function loadSource(){
+  const d = await api('/api/source');
+  if(d.error){ return; }
+  srcState = d;
+  setKind(d.kind || 'url');
+  $('s_url').value = d.url || '';
+  $('s_local').value = d.local_dir || '';
+  $('s_name').value = d.name || '';
+  renderItems(d);
+  if(d.dir_check){
+    if(d.dir_check.ok){
+      $('dirHint').innerHTML = `当前路径识别到 <b style="color:#4ade80">${d.dir_check.count}</b> 个媒体文件。`
+        + '支持 mp4 / mov / mkv / avi / flv / webm / m4a / mp3 / wav；文件夹会连子目录一起扫描。';
+    } else if(d.dir_check.error){
+      $('dirHint').innerHTML = '<span style="color:#fbbf24">' + esc(d.dir_check.error) + '</span>';
+    }
+  }
+}
+async function saveSource(silent){
+  const f = formSource();
+  const ready = srcKind==='url' ? f.url : f.local_dir;
+  if(!ready){
+    if(!silent) toast(srcKind==='url' ? '先粘贴分享链接' : '先选择视频目录');
+    $('srcbox').classList.add('attn');
+    (srcKind==='url' ? $('s_url') : $('s_local')).focus();
+    return false;
+  }
+  $('srcbox').classList.remove('attn');
+  const r = await api('/api/source', {method:'POST', headers:{'Content-Type':'application/json'},
+                                      body: JSON.stringify(f)});
+  if(!r.ok){ toast(r.error || '保存失败'); return false; }
+  await loadSource();
+  if(r.changed) toast(r.cleared ? '来源已更新，旧清单已清空，请重新解析' : '来源已更新');
+  else if(!silent) toast('来源已保存');
+  return true;
+}
+async function pickDir(){
+  toast('正在打开文件夹选择框…（可能出现在任务栏）');
+  const r = await api('/api/pick-dir', {method:'POST'});
+  if(r.ok && r.path){
+    const cur = ($('s_local').value || '').trim();
+    $('s_local').value = cur ? (cur + '\n' + r.path) : r.path;
+    await checkDir();
+  }
+  else if(!r.ok) toast(r.error || '选择失败，可直接粘贴路径');
+}
+async function checkDir(){
+  const p = ($('s_local').value || '').trim();
+  if(!p){ toast('先填写或选择路径'); return; }
+  const r = await api('/api/check-dir', {method:'POST', headers:{'Content-Type':'application/json'},
+                                         body: JSON.stringify({path: p})});
+  if(!r.ok){ $('dirHint').innerHTML = '<span style="color:#f87171">' + esc(r.error || '检查失败') + '</span>'; return; }
+  const exts = Object.entries(r.by_ext||{}).map(([k,v])=>k+' '+v).join('、');
+  $('dirHint').innerHTML = `识别到 <b style="color:#4ade80">${r.count}</b> 个媒体文件（${esc(exts)}）。例：${esc((r.sample||[]).join('、'))}`;
+}
+
+/* ---------------- 步骤 ---------------- */
+function copyPath(p){
+  const done = ()=>toast('路径已复制');
+  if(navigator.clipboard && window.isSecureContext){
+    navigator.clipboard.writeText(p).then(done).catch(()=>fallback());
+  } else fallback();
+  function fallback(){
+    const ta = document.createElement('textarea');
+    ta.value = p; ta.style.position='fixed'; ta.style.left='-9999px';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); done(); }catch(e){ toast('复制失败，请手动选择'); }
+    ta.remove();
+  }
+}
+async function openPath(p){
+  const r = await api('/api/open-dir', {method:'POST', headers:{'Content-Type':'application/json'},
+                                        body: JSON.stringify({path:p})});
+  if(!r.ok) toast(r.error || '打开失败，可复制路径手动前往');
+}
+function renderArts(res){
+  res = res || {};
+  // 内容没变就不重绘，避免轮询把按钮从鼠标下抽走
+  const sig = steps.map(s=>{
+    const a = (res[s.id]||{}).art;
+    return s.id + ':' + (a && a.path ? a.path+'|'+a.count+'|'+a.size_mb : '');
+  }).join('~');
+  if(sig === renderArts._sig) return;
+  renderArts._sig = sig;
+  steps.forEach(s=>{
+    const box = $('art-'+s.id); if(!box) return;
+    const r = res[s.id]; const a = r && r.art;
+    if(!a || !a.path){ box.className='art'; box.innerHTML=''; return; }
+    const meta = [];
+    if(typeof a.count==='number' && a.count){ meta.push(a.count + (s.id==='download'?' 个视频':' 项')); }
+    if(a.size_mb) meta.push(a.size_mb + ' MB');
+    if(a.sample && s.id!=='download') meta.push(a.sample);
+    if(a.orphan) meta.push('另有 ' + a.orphan + ' 个旧任务文件未使用');
+    box.className = 'art show';
+    box.innerHTML = `<div class="lbl">${esc(a.label||'产物')}</div>
+      <div class="p" title="点击复制路径">${esc(a.path)}</div>
+      ${meta.length?`<div class="meta">${esc(meta.join(' · '))}</div>`:''}
+      ${a.sample && s.id==='download' ? `<div class="samp" title="在资源管理器中定位这个文件">▸ ${esc(a.sample)}（点击定位）</div>` : ''}
+      <div class="ops"><button data-open>打开位置</button><button data-copy>复制路径</button></div>`;
+    box.querySelector('.p').onclick = e=>{ e.stopPropagation(); copyPath(a.path); };
+    box.querySelector('[data-open]').onclick = e=>{ e.stopPropagation(); openPath(a.path); };
+    box.querySelector('[data-copy]').onclick = e=>{ e.stopPropagation(); copyPath(a.path); };
+    const sp = box.querySelector('.samp');
+    if(sp) sp.onclick = e=>{ e.stopPropagation(); openPath(a.sample_path || a.path); };
+  });
+}
+function renderSteps(){  $('steps').innerHTML = steps.map((s,i)=>`
+    <div class="step ${selected.has(s.id)?'sel':''}" data-id="${s.id}">
+      <div class="top">
+        <span class="st st-idle" id="st-${s.id}">○</span>
+        <span>${i+1}</span>
+        <span class="badge ${s.online?'online':'offline'}">${s.online?'联网':'离线'}</span>
+      </div>
+      <div class="t">${s.name}</div>
+      <div class="d">${s.desc}</div>
+      <button class="mini" data-run="${s.id}">单独运行这一步</button>
+      <div class="art" id="art-${s.id}"></div>
+    </div>`).join('');
+  document.querySelectorAll('.step').forEach(el=>{
+    el.onclick = e=>{
+      if(e.target.closest('[data-run],[data-open],[data-copy],.art')) return;
+      const id = el.dataset.id;
+      selected.has(id) ? selected.delete(id) : selected.add(id);
+      renderSteps();
+    };
+  });
+  document.querySelectorAll('[data-run]').forEach(b=>{
+    b.onclick = e=>{ e.stopPropagation(); runSteps([b.dataset.run]); };
+  });
+  renderArts._sig = null;      // DOM 刚重建，强制重填一次
+  renderArts(lastRes);
+}
+
+async function ensureSource(ids){
+  const needSource = ids.includes('source');
+  if(needSource){
+    const f = formSource();
+    const ready = f.kind==='url' ? f.url : f.local_dir;
+    if(!ready){
+      toast(f.kind==='url' ? '先在上方粘贴分享链接，再运行' : '先在上方选择视频目录，再运行');
+      $('srcbox').classList.add('attn');
+      $('srcbox').scrollIntoView({behavior:'smooth', block:'center'});
+      (f.kind==='url' ? $('s_url') : $('s_local')).focus();
+      return false;
+    }
+    // 表单可能改过还没保存，运行前自动落盘（来源变了会清旧清单）
+    return await saveSource(true);
+  }
+  if(!latestItems){
+    toast('清单是空的：先点上方「解析来源，看清单」');
+    $('srcbox').classList.add('attn');
+    $('srcbox').scrollIntoView({behavior:'smooth', block:'center'});
+    return false;
+  }
+  return true;
+}
+
+async function runSteps(ids, skipCheck){
+  if(running){ toast('已有任务在运行'); return; }
+  if(!skipCheck && !(await ensureSource(ids))) return;
+  const d = await api('/api/run', {method:'POST', headers:{'Content-Type':'application/json'},
+                                   body: JSON.stringify({steps: ids})});
+  if(d.ok){ toast('已开始：' + ids.length + ' 个步骤'); autoScroll = true; poll(); }
+  else toast(d.error || '启动失败');
+}
+
+function renderSummary(t){
+  if(!t) return;
+  $('taskPill').textContent = t.name || '未命名任务';
+  const cells = [
+    ['清单条目', t.items ?? 0],
+    ['已有媒体', t.with_media ?? 0],
+    ['已有文案', t.with_text ?? 0],
+    ['已生成文件', t.outputs ?? 0],
+    ['归档目标', t.archive_enabled ? (t.dry_run ? '预览模式' : '已开启') : '未开启'],
+  ];
+  $('summary').innerHTML = cells.map(([k,v])=>`<div class="kpi"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('workDirVal').textContent = t.work_dir || '-';
+  $('outDirVal').textContent  = t.output_dir || '-';
+}
+
+async function poll(){
+  try{
+    const d = await api('/api/status');
+    steps = d.steps || steps;
+    if(!$('steps').children.length) renderSteps();
+    running = !!d.running;
+    const res = d.results || {};
+    lastRes = res;
+    renderArts(res);
+    steps.forEach(s=>{
+      const el = $('st-'+s.id); if(!el) return;
+      const r = res[s.id];
+      if(d.current === s.id && running){ el.className='st st-run'; el.textContent='◐'; }
+      else if(r){ el.className = 'st ' + (r.ok?'st-ok':'st-err'); el.textContent = r.ok?'✓':'✗'; }
+      else { el.className='st st-idle'; el.textContent='○'; }
+    });
+    const done = steps.filter(s=>res[s.id] && res[s.id].ok).length;
+    $('progress').style.width = (done/steps.length*100) + '%';
+    const cur = steps.find(s=>s.id===d.current);
+    $('statusLine').innerHTML = running
+      ? `运行中：<b style="color:#93c5fd">${cur?cur.name:d.current||''}</b>　已完成 ${done}/${steps.length}`
+      : (d.last_run ? `上次运行：${d.last_run}　本次完成 ${done}/${steps.length}` : '就绪');
+    $('btnStop').disabled = !running;
+    $('btnSel').disabled = running;
+    $('btnAll').disabled = running;
+    renderSummary(d.task);
+    if(d.task && typeof d.task.items === 'number' && d.task.items !== latestItems){
+      latestItems = d.task.items;
+      renderSrcDot();
+      if(d.task.items === 0) $('itemsBox').classList.add('hidden');
+    }
+    if(Array.isArray(d.log) && d.log.length){
+      const box = $('log');
+      const txt = d.log.join('\n');
+      if(box.textContent !== txt){
+        box.textContent = txt;
+        if(autoScroll) box.scrollTop = box.scrollHeight;
+      }
+      $('logCount').textContent = d.log.length + ' 行';
+    }
+  }catch(e){
+    $('statusLine').textContent = '状态获取失败：' + e;
+  }
+}
+
+async function loadCfg(){
+  const d = await api('/api/config');
+  cfgCache = d.config || {};
+  const t = cfgCache.task || {}, src = t.source || {}, p = t.paths || {}, a = cfgCache.archive || {};
+  $('f_name').value = t.name || '';
+  $('f_kind').value = src.kind || 'url';
+  $('f_url').value = src.url || '';
+  $('f_local').value = src.local_dir || '';
+  $('f_work').value = p.work_dir || '';
+  $('f_out').value = p.output_dir || '';
+  $('f_vault').value = a.vault || '';
+  $('f_target').value = a.target || '';
+  $('f_dry').checked = a.dry_run !== false;
+  $('f_port').value = (cfgCache.deps && cfgCache.deps.server_port) || 8770;
+  syncKind();
+  loadJson();
+}
+function syncKind(){
+  const k = $('f_kind').value;
+  $('box_url').classList.toggle('hidden', k!=='url');
+  $('box_local').classList.toggle('hidden', k!=='local');
+}
+async function saveCfg(){
+  // 来源走 /api/source：来源变了会自动清旧清单，避免下一步加工错内容
+  const f = {kind: $('f_kind').value,
+             url: $('f_url').value.trim(),
+             local_dir: $('f_local').value.trim(),
+             name: $('f_name').value.trim()};
+  const sr = await api('/api/source', {method:'POST', headers:{'Content-Type':'application/json'},
+                                       body: JSON.stringify(f)});
+  if(!sr.ok){ toast(sr.error || '来源保存失败'); return; }
+
+  const d = await api('/api/config');
+  const c = d.config || cfgCache || {};
+  c.task = c.task || {}; c.task.paths = c.task.paths || {};
+  c.archive = c.archive || {}; c.deps = c.deps || {};
+  c.task.name = f.name || '未命名任务';
+  c.task.paths.work_dir = $('f_work').value.trim();
+  c.task.paths.output_dir = $('f_out').value.trim();
+  c.archive.vault = $('f_vault').value.trim();
+  c.archive.target = $('f_target').value.trim();
+  c.archive.dry_run = $('f_dry').checked;
+  c.deps.server_port = parseInt($('f_port').value || '8770', 10) || 8770;
+  const r = await api('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+                                     body: JSON.stringify({section:'config', data:c})});
+  toast(r.ok ? (sr.changed ? '设置已保存，来源变更已清空旧清单' : '设置已保存') : (r.error||'保存失败'));
+  cfgCache = c;
+  await loadSource();
+  poll();
+}
+async function loadJson(){
+  const d = await api('/api/config');
+  cfgCache = cfgCache || d;
+  const sec = $('cfgSection').value;
+  const val = (d[sec] !== undefined) ? d[sec] : (cfgCache[sec] || {});
+  $('jsonText').value = JSON.stringify(val, null, 2);
+  $('jsonHint').textContent = sec==='organize'
+    ? '分组规则：从上往下匹配，命中第一条即归组；都不中归 fallback。条件可用 index / index_range / title_regex / keywords。'
+    : sec==='generate'
+      ? 'mode：corpus=原文汇编，outline=带【待撰写】占位的写作提纲，checklist=只要清单。one_file_per：group/item/all。'
+      : sec==='polish'
+        ? '每条是 [错, 对]；长词写前面。原始文案永不被覆盖。'
+        : '完整配置，改动需谨慎；保存后即生效。';
+}
+async function saveJson(){
+  const sec = $('cfgSection').value;
+  let data;
+  try{ data = JSON.parse($('jsonText').value); }
+  catch(e){ toast('JSON 格式错误：' + e.message); return; }
+  const r = await api('/api/config', {method:'POST', headers:{'Content-Type':'application/json'},
+                                     body: JSON.stringify({section: sec, data})});
+  toast(r.ok ? '已保存 ' + r.saved : (r.error||'保存失败'));
+}
+async function archiveMode(dry){
+  if(!dry && !confirm('真实写入知识库？同名文件会被覆盖。')) return;
+  const r = await api('/api/archive-mode', {method:'POST', headers:{'Content-Type':'application/json'},
+                                           body: JSON.stringify({dry_run: dry})});
+  if(r.ok){ toast(dry ? '已提交归档预览' : '已提交真实归档'); poll(); }
+  else toast(r.error || '提交失败');
+}
+
+$('kindUrl').onclick = ()=>setKind('url');
+$('kindLocal').onclick = ()=>setKind('local');
+$('btnPick').onclick = pickDir;
+$('btnCheck').onclick = checkDir;
+$('btnSaveSrc').onclick = ()=>saveSource(false);
+$('btnParseSrc').onclick = async()=>{
+  if(!(await saveSource(false))) return;
+  runSteps(['source'], true);
+};
+['s_url','s_local','s_name'].forEach(id=>$(id).addEventListener('input', renderSrcDot));
+
+$('btnSel').onclick = ()=>{
+  if(!selected.size){ toast('先点卡片选中步骤（卡片会高亮）'); return; }
+  runSteps(steps.filter(s=>selected.has(s.id)).map(s=>s.id));  // 按流水线顺序，不按点击顺序
+};
+$('btnAll').onclick = ()=>{
+  if(!confirm('运行全部 7 步？抓取/下载需要联网，转写耗时最长。')) return;
+  runSteps(steps.map(s=>s.id));
+};
+$('btnStop').onclick = async()=>{ await api('/api/stop', {method:'POST'}); toast('已请求停止，当前步骤结束后生效'); };
+['workDirVal','outDirVal'].forEach(id=>{
+  $(id).onclick = ()=>{ const v=$(id).textContent; if(v && v!=='-') copyPath(v); };
+});
+$('btnOpenWork').onclick = ()=>{ const v=$('workDirVal').textContent; if(v && v!=='-') openPath(v); };
+$('btnOpenOut').onclick  = ()=>{ const v=$('outDirVal').textContent;  if(v && v!=='-') openPath(v); };
+$('btnRefresh').onclick = poll;
+$('btnSaveCfg').onclick = saveCfg;
+$('btnSaveJson').onclick = saveJson;
+$('btnDry').onclick = ()=>archiveMode(true);
+$('btnReal').onclick = ()=>archiveMode(false);
+$('btnReset').onclick = async()=>{
+  if(!confirm('清空运行状态与日志？（不动任何文件）')) return;
+  await api('/api/reset', {method:'POST'}); toast('状态已重置'); poll();
+};
+$('btnFold').onclick = ()=>{ $('logbox').classList.toggle('folded');
+  $('btnFold').textContent = $('logbox').classList.contains('folded') ? '展开' : '折叠'; };
+$('btnFullLog').onclick = async()=>{
+  const d = await api('/api/log?n=3000');
+  const box = $('log');
+  box.textContent = (d.lines||[]).join('\n') || '（暂无日志）';
+  $('logCount').textContent = (d.lines||[]).length + ' 行';
+  box.scrollTop = box.scrollHeight;
+};
+$('log').addEventListener('scroll', ()=>{
+  const b = $('log');
+  autoScroll = (b.scrollHeight - b.scrollTop - b.clientHeight) < 40;
+});
+
+(async function init(){
+  const d = await api('/api/steps');
+  steps = d.steps || [];
+  steps.forEach(s=>selected.add(s.id));
+  renderSteps();
+  await loadSource();
+  await poll();
+  setInterval(poll, 1500);
+})();
+</script>
+</body>
+</html>

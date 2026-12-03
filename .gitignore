@@ -13,3 +13,12 @@ ui_error.log
 _scratch/
 .tmp*/
 *.tmp
+
+# 流水线运行数据（视频、文案、精校稿、清单、状态日志）
+# 其中 cdp_profile 是 Chrome 用户数据，含登录态，绝不能入库
+pipeline/work/
+pipeline/state/
+pipeline/output/
+
+# 本机配置（含个人分享链接与本机路径）；模板见 config/config.example.json
+pipeline/config/config.json

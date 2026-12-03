@@ -1,0 +1,65 @@
+{
+  "task": {
+    "name": "未命名任务",
+    "source": {
+      "kind": "url",
+      "url": "",
+      "local_dir": "",
+      "referer": "https://www.douyin.com/",
+      "_comment": "kind=url：填分享链接（单条视频或合集均可）；kind=local：填已有视频所在目录，跳过下载。"
+    },
+    "paths": {
+      "work_dir": "",
+      "output_dir": "",
+      "_comment": "留空则用 pipeline/work 与 pipeline/output。换任务建议指向不同目录，避免混料。"
+    }
+  },
+  "deps": {
+    "python": "",
+    "node": "",
+    "chrome": "",
+    "curl": "curl",
+    "cdp_port": 9222,
+    "model": "",
+    "server_port": 8770,
+    "_comment": "留空字符串则自动探测。python 需带 faster_whisper/av；chrome/node 只影响联网抓取。"
+  },
+  "download": {
+    "batch": 20,
+    "_comment": "每批下载多少条；自动跳过已存在的文件"
+  },
+  "transcribe": {
+    "model_size": "small",
+    "language": "zh",
+    "device": "cpu",
+    "compute_type": "int8",
+    "beam_size": 1,
+    "limit": 0,
+    "to_simplified": true,
+    "_comment": "limit>0 时本次只转前 N 条（调试用）；已存在文案的条目会自动跳过。to_simplified=true 会把 Whisper 输出的繁体自动转简体（含已有文案补转）"
+  },
+  "polish": {
+    "rules_file": "polish_rules.json",
+    "_comment": "按词表做高置信替换；原始文案不覆盖，只写 polished/"
+  },
+  "organize": {
+    "rules_file": "organize.json",
+    "_comment": "怎么分组：按序号区间 / 标题正则 / 关键词。留空规则则全部归入 fallback 组"
+  },
+  "generate": {
+    "rules_file": "generate.json",
+    "_comment": "生成什么：语料汇编 corpus / 写作提纲 outline / 清单 checklist"
+  },
+  "archive": {
+    "enabled": false,
+    "vault": "",
+    "target": "",
+    "dry_run": true,
+    "tags": [
+      "视频语料"
+    ],
+    "trace": true,
+    "_comment": "归档=把 output/ 的 md 复制进知识库指定目录并补 frontmatter；dry_run=true 只预览"
+  },
+  "_comment": "主配置：换视频/换合集/换产出要求都只改这里。路径建议用正斜杠 /。"
+}

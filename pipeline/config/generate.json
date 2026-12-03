@@ -1,0 +1,20 @@
+{
+  "_comment": "生成规则：决定把整理好的素材产出成什么文件。mode=corpus 原样汇编；outline 生成带占位的写作提纲；checklist 只出清单。",
+  "mode": "corpus",
+  "one_file_per": "group",
+  "filename": "{order}-{name}",
+  "max_chars_per_file": 0,
+  "include_toc": true,
+  "frontmatter": true,
+  "tags": [
+    "视频语料"
+  ],
+  "sections": [
+    "一句话结论",
+    "关键方法",
+    "可执行动作",
+    "原文依据"
+  ],
+  "_comment2": "sections 只在 mode=outline 时使用：每集生成这些小节标题并留【待撰写】占位；摘录用 excerpt_chars 控制。",
+  "excerpt_chars": 300
+}

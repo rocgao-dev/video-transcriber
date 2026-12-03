@@ -28,6 +28,8 @@ import tempfile
 import time
 
 TOOL_DIR = os.path.dirname(os.path.abspath(__file__))
+# 注意：不要给 ffmpeg 加 CREATE_NO_WINDOW。在无控制台的服务进程里它会让
+# ffmpeg 秒退（返回码 5、无 stderr），已在 pipeline 服务中实测复现。
 MODELS_DIR = os.path.join(TOOL_DIR, "models")
 DEFAULT_MODEL_SIZE = "small"
 SAMPLE_RATE = 16000
@@ -145,17 +147,38 @@ def load_model(model_dir: str, device: str = "cpu", compute_type: str = "int8"):
 # 音频处理
 # --------------------------------------------------------------------------- #
 def extract_audio(input_path: str, ffmpeg: str, out_wav: str) -> None:
-    """用 ffmpeg 把任意媒体转成 16kHz 单声道 pcm_s16le 的 wav。"""
+    """用 ffmpeg 把任意媒体转成 16kHz 单声道 pcm_s16le 的 wav。
+
+    在常驻服务/后台线程里调用时，父进程可能没有有效控制台句柄，
+    ffmpeg 会以极小返回码秒退且 stderr 为空。这里显式给 stdin 一个
+    DEVNULL、把 stderr 落到临时文件读，避免句柄继承问题并保留完整错误。
+    """
     cmd = [
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
         "-i", input_path,
         "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE),
         "-c:a", "pcm_s16le", out_wav,
     ]
-    r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if r.returncode != 0 or not os.path.isfile(out_wav):
-        err = r.stderr.decode("utf-8", "replace")[-2000:]
-        raise RuntimeError("ffmpeg 抽取音频失败:\n" + err)
+    err_f = tempfile.NamedTemporaryFile(prefix="ffmpeg_err_", suffix=".txt", delete=False)
+    err_path = err_f.name
+    err_f.close()
+    try:
+        with open(err_path, "wb") as ferr:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=ferr)
+        if r.returncode != 0 or not os.path.isfile(out_wav):
+            try:
+                err = open(err_path, "rb").read().decode("utf-8", "replace")[-2000:]
+            except Exception:
+                err = ""
+            if not err.strip():
+                err = "（ffmpeg 无输出，返回码 %d；输入：%s）" % (r.returncode, input_path)
+            raise RuntimeError("ffmpeg 抽取音频失败:\n" + err)
+    finally:
+        try:
+            os.unlink(err_path)
+        except Exception:
+            pass
 
 
 def read_wav_as_float32(path: str):
@@ -195,6 +218,7 @@ def run_transcribe(
     beam_size: int = 1,
     vad: bool = True,
     initial_prompt: str | None = None,
+    simplify: bool = True,
     on_segment=None,
     on_status=None,
 ):
@@ -238,6 +262,9 @@ def run_transcribe(
         segments = []
         for s in gen:
             item = {"start": round(float(s.start), 3), "end": round(float(s.end), 3), "text": s.text.strip()}
+            if item["text"] and simplify:
+                # Whisper 的中文输出常为繁体，这里直接转简体（含标点/词组级）
+                item["text"] = to_simplified(item["text"])
             if item["text"]:
                 segments.append(item)
                 if on_segment:
@@ -250,6 +277,87 @@ def run_transcribe(
         return segments, info
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
+
+
+# --------------------------------------------------------------------------- #
+# 繁简转换（Whisper 的中文输出常是繁体）
+#     优先用 opencc（若装了）；否则用项目内置字典 pipeline/data/t2s.tsv，
+#     这样换解释器/换电脑也不会因为少一个包就又输出繁体。
+# --------------------------------------------------------------------------- #
+_OPENCC = None
+_OPENCC_TRIED = False
+_T2S_DICT = None
+_T2S_MAXLEN = 1
+
+
+def _load_t2s_dict() -> dict:
+    global _T2S_DICT, _T2S_MAXLEN
+    if _T2S_DICT is not None:
+        return _T2S_DICT
+    d: dict[str, str] = {}
+    try:
+        path = os.path.join(TOOL_DIR, "pipeline", "data", "t2s.tsv")
+        with open(path, "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("#") or "\t" not in line:
+                    continue
+                k, v = line.rstrip("\n").split("\t", 1)
+                if k and v:
+                    d[k] = v
+    except Exception:
+        pass
+    _T2S_DICT = d
+    # 词组表里有零星长句，限制匹配长度，避免逐字回溯过深
+    _T2S_MAXLEN = min(8, max((len(k) for k in d), default=1))
+    return d
+
+
+def _convert_by_dict(text: str) -> str:
+    d = _load_t2s_dict()
+    if not d:
+        return text
+    out, i, n = [], 0, len(text)
+    while i < n:
+        for L in range(min(_T2S_MAXLEN, n - i), 0, -1):
+            v = d.get(text[i:i + L])
+            if v is not None:
+                out.append(v)
+                i += L
+                break
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def to_simplified(text: str) -> str:
+    """繁体 → 简体。opencc 与内置字典都不可用时原样返回（不影响转写）。"""
+    global _OPENCC, _OPENCC_TRIED
+    if not text:
+        return text
+    if not _OPENCC_TRIED:
+        _OPENCC_TRIED = True
+        try:
+            from opencc import OpenCC
+            _OPENCC = OpenCC("t2s")
+        except Exception:
+            _OPENCC = None
+    out = text
+    if _OPENCC is not None:
+        try:
+            out = _OPENCC.convert(text)
+        except Exception:
+            out = _convert_by_dict(text)
+    else:
+        out = _convert_by_dict(text)
+    return _RE_ZHE.sub(r"\1着", out)
+
+
+# 「著」在简体里也是规范字（著名/著作/显著），OpenCC 不会把助词「著」转成「着」，
+# 于是「当著/围著/跟著」这类会残留。这里只在常见动词/介词后面纠正，避免误伤。
+_ZHE_PREV = ("当围靠撑跟推带拿站看说走笑忙接为顺沿随帮陪等坐躺抱盯望指争守拖拎握"
+             "披穿戴怀揣藏含忍熬硬死活贴挤拦堵抓扯拉拽随")
+_RE_ZHE = re.compile(r"([%s])著" % _ZHE_PREV)
 
 
 # --------------------------------------------------------------------------- #

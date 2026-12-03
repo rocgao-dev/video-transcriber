@@ -4,6 +4,10 @@ faster-whisper>=1.0.0
 numpy>=1.24
 imageio-ffmpeg>=0.4.9
 
+# 可选：繁体→简体转换（质量最好）。不装也能用——项目内置了
+# pipeline/data/t2s.tsv 字典作为兜底，效果基本一致。
+opencc-python-reimplemented>=0.1.7
+
 # 说明：
 #   * ffmpeg 已随工具内置在 bin\ffmpeg.exe，正常情况下无需额外安装；
 #     imageio-ffmpeg 仅作为备用来源（内置缺失时自动回退使用）。

@@ -1,0 +1,64 @@
+{
+  "_comment": "按集数区间分学科；没有学科规则的视频会归到 fallback。",
+  "fallback": "其他",
+  "min_chars": 0,
+  "inventory": "整理清单.md",
+  "rules": [
+    {
+      "name": "语文",
+      "index_range": [
+        1,
+        11
+      ]
+    },
+    {
+      "name": "数学",
+      "index_range": [
+        12,
+        103
+      ]
+    },
+    {
+      "name": "英语",
+      "index_range": [
+        104,
+        107
+      ]
+    },
+    {
+      "name": "物理",
+      "index_range": [
+        108,
+        115
+      ]
+    },
+    {
+      "name": "化学",
+      "index_range": [
+        116,
+        122
+      ]
+    },
+    {
+      "name": "生物",
+      "index_range": [
+        123,
+        124
+      ]
+    },
+    {
+      "name": "地理",
+      "index_range": [
+        125,
+        125
+      ]
+    },
+    {
+      "name": "语文",
+      "index_range": [
+        126,
+        9999
+      ]
+    }
+  ]
+}

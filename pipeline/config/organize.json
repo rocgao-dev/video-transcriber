@@ -1,0 +1,7 @@
+{
+  "_comment": "整理规则：从上到下匹配，命中第一条即归组；都不中归 fallback。每条规则至少要有一个条件。",
+  "fallback": "全部",
+  "min_chars": 0,
+  "inventory": "整理清单.md",
+  "rules": []
+}
