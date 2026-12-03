@@ -108,10 +108,18 @@ def resolve_model_dir(size: str = DEFAULT_MODEL_SIZE, explicit: str | None = Non
     for c in cands:
         if c and os.path.isfile(os.path.join(c, "model.bin")):
             return c
+    # 本地没有模型时，交给 faster-whisper 按模型名（如 "small"）从 HuggingFace 自动下载。
+    # 这样把项目拷到另一台电脑、或从 GitHub 克隆（模型 465MB 不入库）都能直接跑。
+    # 无网环境可设 VIDEO_TRANSCRIBER_NO_DOWNLOAD=1 关掉，改为手动放置模型目录。
+    if not os.environ.get("VIDEO_TRANSCRIBER_NO_DOWNLOAD"):
+        _stderr("本地未找到模型目录（%s），将按「%s」自动下载（首次约 465MB，需联网；"
+                "下载后缓存在用户目录，下次不再下）" % (os.path.join(MODELS_DIR, size), size))
+        return size
     raise RuntimeError(
         "未找到可用模型（需要包含 model.bin / config.json / tokenizer.json / vocabulary.txt 的目录）。\n"
         "已查找: " + "; ".join(cands) + "\n"
-        "请把模型放入 " + os.path.join(MODELS_DIR, size) + "，或用 --model-dir 指定。"
+        "请把模型放入 " + os.path.join(MODELS_DIR, size) + "，或用 --model-dir 指定；"
+        "或去掉 VIDEO_TRANSCRIBER_NO_DOWNLOAD 让程序自动下载。"
     )
 
 

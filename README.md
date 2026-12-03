@@ -40,14 +40,20 @@
 
 ## 📦 从 GitHub 克隆后使用（重要）
 
-本仓库**只含代码**——模型 `model.bin`（约 480 MB）超过 GitHub 单文件上限，未入库。克隆后补两步：
+本仓库**只含代码**——模型 `model.bin`（约 480 MB）和 `bin/ffmpeg.exe` 超过 GitHub 单文件上限，未入库。克隆后按顺序做四步：
 
-**双击 `一键启动.bat` 即可** —— 自动完成「检测 Python → 装依赖 → 下载模型 → 打开界面」，首次联网约几分钟。
+1. **装 Python 3.9+**（<https://www.python.org/downloads/> ，安装时务必勾 **Add python.exe to PATH**）。
+2. **双击 `一键启动.bat`** —— 自动「检测解释器 → 装依赖 → 下模型 → 打开界面」，首次联网约几分钟。
+3. **双击 `检查环境.bat`** —— 逐项自检 Python / 依赖 / ffmpeg / 模型 / 端口 / 目录权限，缺什么直接说明怎么补。
+4. **双击 `启动流水线-无窗口.bat`** —— 打开七步加工流水线控制台（`http://127.0.0.1:8770/`）。
 
-也可分步操作：`安装依赖.bat` → `下载模型.bat` → `启动简单UI.bat`。
+模型也可手动补：来自魔搭 <https://modelscope.cn/models/pengzhendong/faster-whisper-small>，把 `model.bin` 放到 `models/small/`。
+前两步都没下成也不要紧：流水线首次转写会自动按 `small` 从 HuggingFace 再试一次（下载后缓存在用户目录，下次不再下）。
+内网 / 无网机器：提前在有网机器上 `pip download -r requirements.txt -d wheels`，连同 `models/small` 一起拷过去，并设环境变量 `VIDEO_TRANSCRIBER_NO_DOWNLOAD=1`。
 
-> 手动下载：模型来自魔搭 <https://modelscope.cn/models/pengzhendong/faster-whisper-small>，
-> 把 `model.bin` 放到 `models/small/` 即可。
+> `node` 与 `Chrome` **只有「联网抓抖音」这一步需要**；用「本地视频」方式加工不需要它们。
+> 抓取会复用本机 Chrome 的抖音登录态，第一次跑之前先手动登录一次。
+
 ## 目录结构
 
 ```

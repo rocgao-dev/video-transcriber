@@ -193,7 +193,7 @@ def resolve_deps(cfg, log):
         node = shutil.which("node") or ""
     model = d.get("model") or str(TOOL_DIR / "models" / "small")
     if not (Path(model) / "model.bin").is_file():
-        log("提示：模型目录 %s 未发现 model.bin，转写可能失败" % model)
+        log("提示：本地没有模型文件（%s），首次转写会自动从 HuggingFace 下载（约 465MB，需联网）" % model)
     return {"python": py, "node": node, "chrome": d.get("chrome", ""),
             "model": model, "curl": d.get("curl", "curl"),
             "cdp_port": d.get("cdp_port", 9222)}

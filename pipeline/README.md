@@ -29,6 +29,23 @@
 
 > **配置从哪来**：`config/config.json` 属于本机私有配置（含你的分享链接与本地路径），**不入库**。克隆后第一次启动会用内置默认值自动跑，界面上改任何设置就会生成这个文件；想从模板开始，把 `config/config.example.json` 复制成 `config/config.json` 填一下即可。
 
+### 换一台电脑 / 新克隆下来怎么部署
+
+1. 装 **Python 3.9+**，勾选「Add python.exe to PATH」。
+2. 双击根目录 **`一键启动.bat`**（装依赖 + 下模型，首次需联网）。
+3. 双击根目录 **`检查环境.bat`**，逐项自检；全 `[OK]` 就可以开工。
+4. 双击 **`启动流水线-无窗口.bat`**。
+
+只有三样不在仓库里，都不影响首次跑起来：
+
+| 缺什么 | 影响 | 怎么办 |
+|---|---|---|
+| `models/small`（约 480MB） | 转写 | `一键启动.bat` 会下；没下成则首次转写自动从 HuggingFace 下 |
+| `bin/ffmpeg.exe` | 抽音频 | 自动回退 `imageio-ffmpeg` 自带的 ffmpeg（装依赖即得） |
+| `node` + `Chrome` | 仅「解析来源/下载媒体」 | 装 Node.js + Chrome；用「本地视频」方式加工则不需要 |
+
+内网机器：先在有网机器 `pip download -r requirements.txt -d wheels`，把 `wheels/` 与 `models/small/` 一起拷过去，并设 `VIDEO_TRANSCRIBER_NO_DOWNLOAD=1` 阻止自动下载。
+
 > **改 bat 必读**：本项目所有 `.bat` 必须是 **GBK(ANSI) 编码 + CRLF 换行**。用编辑器另存为 UTF-8 会让 cmd 逐行报“不是内部或外部命令”，窗口一闪就退。
 > 批处理里做延时别用 `timeout`（stdin 被重定向时会直接报错退出），用 `%SystemRoot%\System32\PING.EXE -n 3 127.0.0.1 >nul`。
 
