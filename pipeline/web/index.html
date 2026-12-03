@@ -25,6 +25,7 @@ h1 em{font-style:normal;font-size:12px;color:#64748b;font-weight:400}
 .dirbar .lab{color:#64748b;flex:0 0 auto}
 .dirbar .val{color:#93c5fd;font-family:Consolas,Monaco,monospace;word-break:break-all;cursor:pointer;flex:1 1 180px}
 .dirbar .val:hover{text-decoration:underline}
+.dirbar .val.warn{color:#fbbf24}
 .dirbar .sep{width:1px;height:16px;background:#263449}
 .dirbar .tinbtn{padding:3px 10px;font-size:11px;border-radius:6px;background:#1e3a5f;color:#bfdbfe;border:1px solid #2d4a6b}
 .dirbar .tinbtn:hover{background:#1d4ed8;border-color:#3b82f6;color:#fff}
@@ -154,6 +155,10 @@ textarea.code{font-family:Consolas,monospace;font-size:12.5px;line-height:1.5;re
         <span class="lab">成品目录</span>
         <span class="val" id="outDirVal" title="点击复制">-</span>
         <button class="tinbtn" id="btnOpenOut">打开</button>
+        <span class="sep"></span>
+        <span class="lab">转写模型</span>
+        <span class="val" id="modelVal" title="点击切换模型">-</span>
+        <button class="tinbtn" id="btnOpenModels">目录</button>
       </div>
 
       <div class="steps" id="steps"></div>
@@ -173,6 +178,12 @@ textarea.code{font-family:Consolas,monospace;font-size:12.5px;line-height:1.5;re
 
       <label>任务名称</label>
       <input type="text" id="f_name" placeholder="例如：某某合集加工">
+      <label>转写模型（越大越准、越慢；本地没有的，第一次转写会自动下载）</label>
+      <div class="row" style="gap:8px">
+        <select id="f_model" style="flex:1" onchange="saveModel()"></select>
+        <button class="ghost" id="btnModelDir">打开模型目录</button>
+      </div>
+      <div class="hint" id="modelHint">正在读取…</div>
       <div class="grid2">
         <div>
           <label>来源类型</label>
@@ -392,14 +403,13 @@ function renderArts(res){
     if(!a || !a.path){ box.className='art'; box.innerHTML=''; return; }
     const meta = [];
     if(typeof a.count==='number' && a.count){ meta.push(a.count + (s.id==='download'?' 个视频':' 项')); }
-    if(a.size_mb) meta.push(a.size_mb + ' MB');
-    if(a.sample && s.id!=='download') meta.push(a.sample);
+    if(a.size_mb){ meta.push(a.size_mb < 1 ? Math.max(1, Math.round(a.size_mb*1024)) + ' KB' : a.size_mb + ' MB'); }
     if(a.orphan) meta.push('另有 ' + a.orphan + ' 个旧任务文件未使用');
     box.className = 'art show';
     box.innerHTML = `<div class="lbl">${esc(a.label||'产物')}</div>
       <div class="p" title="点击复制路径">${esc(a.path)}</div>
       ${meta.length?`<div class="meta">${esc(meta.join(' · '))}</div>`:''}
-      ${a.sample && s.id==='download' ? `<div class="samp" title="在资源管理器中定位这个文件">▸ ${esc(a.sample)}（点击定位）</div>` : ''}
+      ${a.sample ? `<div class="samp" title="在资源管理器中定位这个文件">▸ ${esc(a.sample)}（点击定位）</div>` : ''}
       <div class="ops"><button data-open>打开位置</button><button data-copy>复制路径</button></div>`;
     box.querySelector('.p').onclick = e=>{ e.stopPropagation(); copyPath(a.path); };
     box.querySelector('[data-open]').onclick = e=>{ e.stopPropagation(); openPath(a.path); };
@@ -543,7 +553,47 @@ async function loadCfg(){
   $('f_dry').checked = a.dry_run !== false;
   $('f_port').value = (cfgCache.deps && cfgCache.deps.server_port) || 8770;
   syncKind();
+  loadModels();
   loadJson();
+}
+// ---- 转写模型 --------------------------------------------------------------
+let modelInfo = null;
+async function loadModels(){
+  let d;
+  try{ d = await api('/api/models'); }catch(e){ d = null; }
+  if(!d || d.ok === false){
+    $('modelVal').textContent = '读取失败';
+    $('modelHint').textContent = (d && d.error) || '读不到模型信息';
+    return;
+  }
+  modelInfo = d;
+  $('f_model').innerHTML = d.options.map(o=>{
+    const tag = o.local ? (o.size_mb ? '已装 ' + o.size_mb + 'MB' : '已装') : '需下载';
+    return `<option value="${o.size}"${o.size===d.current?' selected':''}>${o.size}（${tag}）</option>`;
+  }).join('');
+  const cur = d.options.find(o=>o.size===d.current) || {};
+  $('modelVal').textContent = d.current + (cur.local ? (cur.size_mb ? '（' + cur.size_mb + 'MB）' : '（本地）') : '（未下载）');
+  $('modelVal').className = 'val' + (cur.local ? '' : ' warn');
+  renderModelHint();
+}
+function renderModelHint(){
+  const d = modelInfo; if(!d){ return; }
+  const cur = d.options.find(o=>o.size===d.current) || {};
+  const bits = [];
+  if(cur.desc) bits.push(cur.desc);
+  bits.push(cur.local ? '本地已就绪' + (cur.size_mb ? '（' + cur.size_mb + ' MB）' : '')
+                      : '本地没有，第一次转写会自动下载（默认走 hf-mirror 镜像，需联网，之后不再下）');
+  bits.push('模型目录：' + d.dir);
+  if(d.explicit) bits.push('注意：config 里 deps.model 已手动指定 ' + d.explicit + '，它会优先于这里的选择');
+  $('modelHint').textContent = bits.join('　·　');
+}
+async function saveModel(){
+  const size = $('f_model').value;
+  const r = await api('/api/model', {method:'POST', headers:{'Content-Type':'application/json'},
+                                     body: JSON.stringify({size})});
+  if(!r.ok){ toast(r.error || '切换失败'); await loadModels(); return; }
+  toast('已切到 ' + size + (r.kind === 'download' ? '，首次转写会先下载' : ''));
+  await loadModels();
 }
 function syncKind(){
   const k = $('f_kind').value;
@@ -634,6 +684,9 @@ $('btnStop').onclick = async()=>{ await api('/api/stop', {method:'POST'}); toast
 });
 $('btnOpenWork').onclick = ()=>{ const v=$('workDirVal').textContent; if(v && v!=='-') openPath(v); };
 $('btnOpenOut').onclick  = ()=>{ const v=$('outDirVal').textContent;  if(v && v!=='-') openPath(v); };
+$('btnOpenModels').onclick = ()=>openPath((modelInfo && modelInfo.dir) || '');
+$('btnModelDir').onclick   = ()=>openPath((modelInfo && modelInfo.dir) || '');
+$('modelVal').onclick = ()=>{ show('cfg'); setTimeout(()=>$('f_model').focus(), 50); };
 $('btnRefresh').onclick = poll;
 $('btnSaveCfg').onclick = saveCfg;
 $('btnSaveJson').onclick = saveJson;
@@ -663,7 +716,9 @@ $('log').addEventListener('scroll', ()=>{
   steps.forEach(s=>selected.add(s.id));
   renderSteps();
   await loadSource();
+  await loadModels();
   await poll();
+  if(location.hash === '#cfg') show('cfg');   // 支持 http://127.0.0.1:8770/#cfg 直接开配置页
   setInterval(poll, 1500);
 })();
 </script>

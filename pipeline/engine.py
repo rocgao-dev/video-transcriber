@@ -191,12 +191,69 @@ def resolve_deps(cfg, log):
     node = d.get("node") or shutil.which("node") or ""
     if node and not Path(node).is_file():
         node = shutil.which("node") or ""
-    model = d.get("model") or str(TOOL_DIR / "models" / "small")
+    # 模型：优先 deps.model（手动指定目录），否则按 transcribe.model_size 找 models/<尺寸>。
+    # 以前这里写死 "small"，导致界面/配置里换成 medium 也不会生效。
+    size = str((cfg.get("transcribe") or {}).get("model_size") or "small").strip() or "small"
+    model = str(d.get("model") or "").strip() or str(TOOL_DIR / "models" / size)
     if not (Path(model) / "model.bin").is_file():
-        log("提示：本地没有模型文件（%s），首次转写会自动从 HuggingFace 下载（约 465MB，需联网）" % model)
+        log("提示：本地没有 %s，首次转写会自动下载「%s」（需联网）" % (model, size))
     return {"python": py, "node": node, "chrome": d.get("chrome", ""),
-            "model": model, "curl": d.get("curl", "curl"),
+            "model": model, "size": size, "curl": d.get("curl", "curl"),
             "cdp_port": d.get("cdp_port", 9222)}
+
+
+# ---- 模型选择（界面用） ---------------------------------------------------- #
+# 尺寸越大越准也越慢；第一项是默认值。
+MODEL_CHOICES = [
+    ("tiny", "最快、最不准，只适合试跑流程"),
+    ("base", "快，准确率一般"),
+    ("small", "速度与准确率均衡（默认）"),
+    ("medium", "更准，大约慢 2–3 倍；中文同音字明显减少"),
+    ("large-v3", "最准，很慢，内存吃紧慎选"),
+]
+
+
+def _has_model(p):
+    try:
+        return (Path(p) / "model.bin").is_file()
+    except OSError:
+        return False
+
+
+def models_info(cfg):
+    """界面用：当前选了哪个、本地装了哪些、哪些需要联网下载。"""
+    t = cfg.get("transcribe") or {}
+    deps = cfg.get("deps") or {}
+    cur = str(t.get("model_size") or "small").strip() or "small"
+    explicit = str(deps.get("model") or "").strip()
+    root = TOOL_DIR / "models"
+
+    local = {}
+    if root.is_dir():
+        for sub in sorted(root.iterdir()):
+            if sub.is_dir() and _has_model(sub):
+                try:
+                    mb = round((sub / "model.bin").stat().st_size / 1048576, 1)
+                except OSError:
+                    mb = None
+                local[sub.name] = {"path": str(sub), "size_mb": mb}
+
+    known = [n for n, _ in MODEL_CHOICES]
+    opts = []
+    for name in known + [n for n in local if n not in known]:
+        have = local.get(name) or {}
+        opts.append({"size": name, "desc": dict(MODEL_CHOICES).get(name, "本地自定义模型"),
+                     "local": bool(have), "size_mb": have.get("size_mb")})
+
+    if explicit and _has_model(explicit):
+        eff, kind = explicit, "explicit"       # 手动指定的目录优先
+    elif cur in local:
+        eff, kind = local[cur]["path"], "local"
+    else:
+        eff, kind = "", "download"             # 本地没有 → 首次转写自动下
+
+    return {"current": cur, "dir": str(root), "options": opts,
+            "explicit": explicit, "effective": eff, "kind": kind}
 
 
 def safe_name(s, maxlen=60):
@@ -561,6 +618,30 @@ def _media_art(work, items):
             "orphan": max(0, all_in_dir - len(files))}
 
 
+def _text_art(d, label, items, key="transcript"):
+    """文案类产物：条数 + 总大小 + 第一篇文件名（界面要能点着定位）。"""
+    d = Path(d)
+    paths = []
+    seen = set()
+    for it in items:
+        p = it.get(key)
+        if p and Path(p).is_file() and Path(p) not in seen:
+            seen.add(Path(p))
+            paths.append(Path(p))
+    paths.sort()
+    total = 0
+    for p in paths:
+        try:
+            total += p.stat().st_size
+        except OSError:
+            pass
+    return {"path": str(d), "label": label, "count": len(paths),
+            "size_mb": round(total / 1048576, 2),
+            "sample": paths[0].name if paths else "",
+            "sample_path": str(paths[0]) if paths else "",
+            "orphan": _orphan_count(d, items)}
+
+
 def _wait_readable(paths, log, timeout=45):
     """刚下载完的文件常被杀毒/索引/同步盘短暂独占，此时 ffmpeg 会以 rc=5 秒退。
 
@@ -740,10 +821,7 @@ def step_transcribe(cfg, dep, log):
         log("  ! 缺媒体的条目：%s" % "、".join("#%d %s" % (m["index"], m.get("title") or m.get("id"))
                                           for m in missing[:5]))
     if not todo:
-        _art = {"path": str(tdir), "label": "文案文件夹",
-                "count": len([it for it in items if it.get("transcript")
-                              and Path(it["transcript"]).is_file()]),
-                "orphan": orphan}
+        _art = _text_art(tdir, "文案文件夹", items)
         if missing and not have:
             return {"ok": False,
                     "error": "清单里 %d 条都没有视频文件，请先运行「下载媒体」" % len(missing),
@@ -813,10 +891,7 @@ def step_transcribe(cfg, dep, log):
         log("  ✓ %d 段 / %d 字" % (len(segs), len(text)))
         save_items(work, items)
     return {"ok": fail == 0, "done": done, "fail": fail,
-            "art": {"path": str(tdir), "label": "文案文件夹",
-                    "count": len([it for it in items if it.get("transcript")
-                                  and Path(it["transcript"]).is_file()]),
-                    "orphan": _orphan_count(tdir, items)},
+            "art": _text_art(tdir, "文案文件夹", items),
             **({"error": "%d 条转写失败，详见日志" % fail} if fail else {})}
 
 
@@ -889,8 +964,7 @@ def step_polish(cfg, dep, log):
     save_items(work, items)
     log("精校完成：%d 篇，%d 篇有替换" % (len(files), changed))
     return {"ok": True, "scanned": len(files), "changed": changed,
-            "art": {"path": str(pdir), "label": "精校稿文件夹", "count": len(files),
-                    "orphan": _orphan_count(pdir, items)}}
+            "art": _text_art(pdir, "精校稿文件夹", items, key="polished")}
 
 
 # --------------------------------------------------------------------------- #
@@ -1276,11 +1350,12 @@ def run_pipeline(step_ids, log=None):
     log = log or Emitter()
     cfg = load_config()
     dep = resolve_deps(cfg, log)
-    results = {}
+    # 继承上一次的产物信息：只跑「提取文案」时，下载卡不该突然变空（用户会以为文件没了）
+    results = dict(get_status().get("results") or {})
     plain = list(step_ids)
     step_ids = order_steps(plain)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
-    set_status(running=True, current="", results={}, stop_requested=False)
+    set_status(running=True, current="", results=results, stop_requested=False)
     if plain != step_ids:
         log("已按依赖顺序重排：%s → %s" % (" → ".join(plain), " → ".join(step_ids)))
     log("=== 开始执行：" + " → ".join(step_ids) + " ===")

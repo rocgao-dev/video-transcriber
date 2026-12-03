@@ -34,6 +34,10 @@ MODELS_DIR = os.path.join(TOOL_DIR, "models")
 DEFAULT_MODEL_SIZE = "small"
 SAMPLE_RATE = 16000
 
+# 国内直连 huggingface.co 基本连不上，下载模型默认走镜像；
+# 想用官方站可设 VIDEO_TRANSCRIBER_HF_ENDPOINT=https://huggingface.co
+DEFAULT_HF_ENDPOINT = "https://hf-mirror.com"
+
 # 额外的模型目录（可选）：用环境变量 VIDEO_TRANSCRIBER_MODEL_DIRS 指定，
 # 多个目录用分号（Windows）/冒号（类 Unix）分隔，用于兼容旧的模型存放位置。
 LEGACY_MODEL_DIRS = [
@@ -95,7 +99,33 @@ def find_ffmpeg() -> str:
     )
 
 
-def resolve_model_dir(size: str = DEFAULT_MODEL_SIZE, explicit: str | None = None) -> str:
+def ensure_model_dir(size: str = DEFAULT_MODEL_SIZE, on_status=None) -> str:
+    """本地没有模型就下载到 models/<size>，返回该目录。
+
+    不用 HF 缓存目录：统一落在 models/<尺寸>，界面「打开模型目录」才看得到东西，
+    也方便整个目录拷到另一台电脑。
+    """
+    size = (size or DEFAULT_MODEL_SIZE).strip() or DEFAULT_MODEL_SIZE
+    dest = os.path.join(MODELS_DIR, size)
+    if os.path.isfile(os.path.join(dest, "model.bin")):
+        return dest
+    endpoint = (os.environ.get("VIDEO_TRANSCRIBER_HF_ENDPOINT")
+                or os.environ.get("HF_ENDPOINT") or DEFAULT_HF_ENDPOINT)
+    os.environ["HF_ENDPOINT"] = endpoint
+    msg = ("本地没有「%s」模型，开始下载到 %s\n"
+           "镜像：%s（首次较慢，之后不用再下；想换官方站设 VIDEO_TRANSCRIBER_HF_ENDPOINT）"
+           % (size, dest, endpoint))
+    (on_status or _stderr)(msg)
+    from faster_whisper.utils import download_model
+    download_model(size, output_dir=dest)
+    if not os.path.isfile(os.path.join(dest, "model.bin")):
+        raise RuntimeError("模型下载完成后仍找不到 model.bin：%s" % dest)
+    (on_status or _stderr)("模型已就绪：%s" % dest)
+    return dest
+
+
+def resolve_model_dir(size: str = DEFAULT_MODEL_SIZE, explicit: str | None = None,
+                      on_status=None) -> str:
     cands: list[str] = []
     if explicit:
         cands.append(explicit)
@@ -103,18 +133,26 @@ def resolve_model_dir(size: str = DEFAULT_MODEL_SIZE, explicit: str | None = Non
     if env:
         cands.append(env)
     cands.append(os.path.join(MODELS_DIR, size))
-    cands.append(os.path.join(MODELS_DIR, "small"))
-    cands.extend(LEGACY_MODEL_DIRS)
+    # 只有默认尺寸才回退到旧目录：否则用户明确选了 medium，会被静默降级成 small，
+    # 看起来像「换了模型没效果」。
+    if size == DEFAULT_MODEL_SIZE:
+        cands.extend(LEGACY_MODEL_DIRS)
     for c in cands:
         if c and os.path.isfile(os.path.join(c, "model.bin")):
             return c
-    # 本地没有模型时，交给 faster-whisper 按模型名（如 "small"）从 HuggingFace 自动下载。
+    # 本地没有模型时下载到 models/<size>。
     # 这样把项目拷到另一台电脑、或从 GitHub 克隆（模型 465MB 不入库）都能直接跑。
     # 无网环境可设 VIDEO_TRANSCRIBER_NO_DOWNLOAD=1 关掉，改为手动放置模型目录。
     if not os.environ.get("VIDEO_TRANSCRIBER_NO_DOWNLOAD"):
-        _stderr("本地未找到模型目录（%s），将按「%s」自动下载（首次约 465MB，需联网；"
-                "下载后缓存在用户目录，下次不再下）" % (os.path.join(MODELS_DIR, size), size))
-        return size
+        try:
+            return ensure_model_dir(size, on_status=on_status)
+        except Exception as e:
+            raise RuntimeError(
+                "下载「%s」模型失败：%s\n"
+                "可换镜像（设 VIDEO_TRANSCRIBER_HF_ENDPOINT=https://hf-mirror.com 或 "
+                "https://huggingface.co），或手动把模型放进 %s 后重试。"
+                % (size, e, os.path.join(MODELS_DIR, size))
+            ) from e
     raise RuntimeError(
         "未找到可用模型（需要包含 model.bin / config.json / tokenizer.json / vocabulary.txt 的目录）。\n"
         "已查找: " + "; ".join(cands) + "\n"
@@ -243,7 +281,7 @@ def run_transcribe(
         else:
             _stderr(msg)
 
-    md = resolve_model_dir(size, model_dir)
+    md = resolve_model_dir(size, model_dir, on_status=st)
     st(f"模型目录: {md}")
     ffmpeg = find_ffmpeg()
     st(f"ffmpeg: {ffmpeg}")

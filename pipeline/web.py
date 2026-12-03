@@ -155,6 +155,12 @@ class Handler(BaseHTTPRequestHandler):
                     out[key] = {"_error": str(e)}
             self._json(out)
             return
+        if u.path == "/api/models":
+            try:
+                self._json(E.models_info(E.load_config()))
+            except Exception as e:
+                self._json({"ok": False, "error": str(e)}, 500)
+            return
         if u.path == "/api/log":
             n = int((q.get("n") or ["600"])[0])
             self._json({"lines": E.read_log_lines(n)})
@@ -183,7 +189,7 @@ class Handler(BaseHTTPRequestHandler):
             if st.get("running"):
                 self._json({"ok": False, "error": "已有任务在运行，请等它结束或先停止"}, 409)
                 return
-            E.set_status(running=True, current="", results={}, stop_requested=False)
+            E.set_status(running=True, current="", stop_requested=False)
             _run_async(ids)
             self._json({"ok": True, "steps": ids})
             return
@@ -207,6 +213,7 @@ class Handler(BaseHTTPRequestHandler):
             if changed:
                 # 来源换了，旧清单不能留着，否则下一步会加工错内容
                 res.update(E.clear_items(cfg))
+                E.set_status(results={})      # 产物信息也一并清掉，别显示上一个任务的路径
             self._json(res)
             return
 
@@ -265,6 +272,25 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"ok": True, "saved": name})
             return
 
+        if u.path == "/api/model":
+            # 切转写模型：只改 transcribe.model_size，不碰其它字段
+            if E.get_status().get("running"):
+                self._json({"ok": False, "error": "正在跑任务，等结束或先停止再改模型"}, 409)
+                return
+            size = str(payload.get("size") or "").strip()
+            info = E.models_info(E.load_config())
+            if size and size not in {o["size"] for o in info["options"]}:
+                self._json({"ok": False, "error": "未知模型：%s" % size}, 400)
+                return
+            cfg = E.load_config()
+            if size:
+                cfg.setdefault("transcribe", {})["model_size"] = size
+            if payload.get("clear_explicit"):
+                cfg.setdefault("deps", {})["model"] = ""
+            E.save_config("config.json", cfg)
+            self._json({"ok": True, **E.models_info(cfg)})
+            return
+
         if u.path == "/api/archive-mode":
             dry = bool(payload.get("dry_run", True))
             cfg = E.load_config()
@@ -274,7 +300,7 @@ class Handler(BaseHTTPRequestHandler):
             if E.get_status().get("running"):
                 self._json({"ok": False, "error": "已有任务在运行"}, 409)
                 return
-            E.set_status(running=True, current="", results={}, stop_requested=False)
+            E.set_status(running=True, current="", stop_requested=False)
             _run_async(["archive"])
             self._json({"ok": True, "dry_run": dry})
             return
