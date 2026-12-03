@@ -5,6 +5,9 @@ bin/ffmpeg.exe
 # 本机相关
 python_path.txt
 
+# WorkBuddy 工作记忆（非项目交付物）
+.workbuddy/
+
 # 运行产物 / 缓存
 __pycache__/
 *.pyc
