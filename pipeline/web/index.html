@@ -23,9 +23,11 @@ h1 em{font-style:normal;font-size:12px;color:#64748b;font-weight:400}
 .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:10px}
 .dirbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:#0b1220;border:1px solid #263449;border-radius:10px;padding:7px 10px;margin-bottom:10px;font-size:11.5px}
 .dirbar .lab{color:#64748b;flex:0 0 auto}
-.dirbar .val{color:#93c5fd;font-family:Consolas,Monaco,monospace;word-break:break-all;cursor:pointer;flex:1 1 180px}
+.dirbar .val{color:#93c5fd;font-family:Consolas,Monaco,monospace;word-break:break-all;cursor:pointer;flex:1 1 180px;min-width:0}
 .dirbar .val:hover{text-decoration:underline}
 .dirbar .val.warn{color:#fbbf24}
+.dirbar #modelVal{flex:0 0 auto;white-space:nowrap;padding:2px 9px;border:1px dashed #2f4a6b;border-radius:6px;background:#0f172a}
+.dirbar #modelVal:hover{background:#1e3a5f;border-style:solid}
 .dirbar .sep{width:1px;height:16px;background:#263449}
 .dirbar .tinbtn{padding:3px 10px;font-size:11px;border-radius:6px;background:#1e3a5f;color:#bfdbfe;border:1px solid #2d4a6b}
 .dirbar .tinbtn:hover{background:#1d4ed8;border-color:#3b82f6;color:#fff}
@@ -148,6 +150,9 @@ textarea.code{font-family:Consolas,monospace;font-size:12.5px;line-height:1.5;re
       </div>
 
       <div class="dirbar">
+        <span class="lab">转写模型</span>
+        <span class="val" id="modelVal" title="点击切换模型">-</span>
+        <span class="sep"></span>
         <span class="lab">视频/文案目录</span>
         <span class="val" id="workDirVal" title="点击复制">-</span>
         <button class="tinbtn" id="btnOpenWork">打开</button>
@@ -155,10 +160,6 @@ textarea.code{font-family:Consolas,monospace;font-size:12.5px;line-height:1.5;re
         <span class="lab">成品目录</span>
         <span class="val" id="outDirVal" title="点击复制">-</span>
         <button class="tinbtn" id="btnOpenOut">打开</button>
-        <span class="sep"></span>
-        <span class="lab">转写模型</span>
-        <span class="val" id="modelVal" title="点击切换模型">-</span>
-        <button class="tinbtn" id="btnOpenModels">目录</button>
       </div>
 
       <div class="steps" id="steps"></div>
@@ -178,10 +179,10 @@ textarea.code{font-family:Consolas,monospace;font-size:12.5px;line-height:1.5;re
 
       <label>任务名称</label>
       <input type="text" id="f_name" placeholder="例如：某某合集加工">
-      <label>转写模型（越大越准、越慢；本地没有的，第一次转写会自动下载）</label>
+      <label>转写模型（点下拉切换，立即生效；越大越准、越慢，本地没有的第一次转写会自动下载）</label>
       <div class="row" style="gap:8px">
-        <select id="f_model" style="flex:1" onchange="saveModel()"></select>
-        <button class="ghost" id="btnModelDir">打开模型目录</button>
+        <select id="f_model" style="flex:1;cursor:pointer" onchange="saveModel()"></select>
+        <button class="ghost" id="btnModelDir" title="在资源管理器中打开 models 文件夹">模型文件夹</button>
       </div>
       <div class="hint" id="modelHint">正在读取…</div>
       <div class="grid2">
@@ -557,22 +558,31 @@ async function loadCfg(){
   loadJson();
 }
 // ---- 转写模型 --------------------------------------------------------------
-let modelInfo = null;
+let modelInfo = null, modelSig = '';
 async function loadModels(){
   let d;
   try{ d = await api('/api/models'); }catch(e){ d = null; }
   if(!d || d.ok === false){
+    modelSig = '';                       // 下次成功时重新建
     $('modelVal').textContent = '读取失败';
     $('modelHint').textContent = (d && d.error) || '读不到模型信息';
     return;
   }
   modelInfo = d;
-  $('f_model').innerHTML = d.options.map(o=>{
-    const tag = o.local ? (o.size_mb ? '已装 ' + o.size_mb + 'MB' : '已装') : '需下载';
-    return `<option value="${o.size}"${o.size===d.current?' selected':''}>${o.size}（${tag}）</option>`;
-  }).join('');
+  // 只有「选项本身变了」（新装了/删了模型）才重建下拉。
+  // 以前每次点开都重写 innerHTML，正在展开的选择框会被清掉，看起来像点不动。
+  const sel = $('f_model');
+  const sig = d.options.map(o=>o.size + '|' + (o.local ? o.size_mb : '-')).join(',');
+  if(sig !== modelSig || !sel.options.length){
+    modelSig = sig;
+    sel.innerHTML = d.options.map(o=>{
+      const tag = o.local ? (o.size_mb ? '已装 ' + o.size_mb + 'MB' : '已装') : '需下载';
+      return `<option value="${o.size}">${o.size}（${tag}）</option>`;
+    }).join('');
+  }
+  if(sel.value !== d.current) sel.value = d.current;
   const cur = d.options.find(o=>o.size===d.current) || {};
-  $('modelVal').textContent = d.current + (cur.local ? (cur.size_mb ? '（' + cur.size_mb + 'MB）' : '（本地）') : '（未下载）');
+  $('modelVal').textContent = d.current + (cur.local ? (cur.size_mb ? '（' + cur.size_mb + 'MB）' : '（本地）') : '（未下载）') + ' ▾';
   $('modelVal').className = 'val' + (cur.local ? '' : ' warn');
   renderModelHint();
 }
@@ -592,7 +602,8 @@ async function saveModel(){
   const r = await api('/api/model', {method:'POST', headers:{'Content-Type':'application/json'},
                                      body: JSON.stringify({size})});
   if(!r.ok){ toast(r.error || '切换失败'); await loadModels(); return; }
-  toast('已切到 ' + size + (r.kind === 'download' ? '，首次转写会先下载' : ''));
+  toast('已切到 ' + size + (running ? '，本轮跑的还是旧模型，下次运行生效'
+                                : (r.kind === 'download' ? '，首次转写会先下载' : '')));
   await loadModels();
 }
 function syncKind(){
@@ -684,9 +695,14 @@ $('btnStop').onclick = async()=>{ await api('/api/stop', {method:'POST'}); toast
 });
 $('btnOpenWork').onclick = ()=>{ const v=$('workDirVal').textContent; if(v && v!=='-') openPath(v); };
 $('btnOpenOut').onclick  = ()=>{ const v=$('outDirVal').textContent;  if(v && v!=='-') openPath(v); };
-$('btnOpenModels').onclick = ()=>openPath((modelInfo && modelInfo.dir) || '');
 $('btnModelDir').onclick   = ()=>openPath((modelInfo && modelInfo.dir) || '');
-$('modelVal').onclick = ()=>{ show('cfg'); setTimeout(()=>$('f_model').focus(), 50); };
+$('modelVal').onclick = ()=>{
+  // 点「转写模型」= 直接跳到配置页并弹出选项，省得再找下拉在哪
+  show('cfg');
+  const s = $('f_model');
+  try{ s.scrollIntoView({block:'center'}); }catch(e){}
+  try{ s.focus(); if(s.showPicker) s.showPicker(); }catch(e){}
+};
 $('btnRefresh').onclick = poll;
 $('btnSaveCfg').onclick = saveCfg;
 $('btnSaveJson').onclick = saveJson;

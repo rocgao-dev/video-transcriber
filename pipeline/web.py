@@ -106,6 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
 
@@ -114,6 +115,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        # 页面是本地单文件、改完就该立刻看到；不缓存，省得用户还跑着旧界面
+        self.send_header("Cache-Control", "no-store, must-revalidate")
         self.end_headers()
         self.wfile.write(data)
 
@@ -273,10 +276,9 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if u.path == "/api/model":
-            # 切转写模型：只改 transcribe.model_size，不碰其它字段
-            if E.get_status().get("running"):
-                self._json({"ok": False, "error": "正在跑任务，等结束或先停止再改模型"}, 409)
-                return
+            # 切转写模型：只改 transcribe.model_size，不碰其它字段。
+            # 正在跑任务时也允许改——当前这轮用的是启动时读的配置，改动下一轮生效，
+            # 这样用户不会点了没反应、还得等跑完。
             size = str(payload.get("size") or "").strip()
             info = E.models_info(E.load_config())
             if size and size not in {o["size"] for o in info["options"]}:
