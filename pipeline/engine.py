@@ -172,6 +172,7 @@ def read_log_lines(limit=600):
 def work_dir(cfg):
     raw = (cfg["task"]["paths"].get("work_dir") or "").strip()
     p = Path(raw) if raw else (PIPELINE_DIR / "work")
+    p = p.resolve()  # 统一绝对路径：子脚本 cwd 也用它，相对路径会导致 work/work 嵌套
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -391,8 +392,18 @@ def _resolve_redirect(url, referer):
         return url
 
 
+def detect_platform(url):
+    """识别来源平台：douyin / xhs / unknown。抖音为默认，保证旧配置零改动。"""
+    u = (url or "").lower()
+    if "xiaohongshu.com" in u or "xhslink." in u or "xhs." in u:
+        return "xhs"
+    if "douyin.com" in u or "iesdouyin." in u:
+        return "douyin"
+    return "unknown"
+
+
 def parse_target(url):
-    """识别链接类型，返回 (kind, value)。"""
+    """识别链接类型，返回 (kind, value)。抖音专用（小红书走 step_source 分支）。"""
     m = re.search(r"mix_id=(\d{10,})", url) or \
         re.search(r"/(?:collection|mix)/(\d{10,})", url)
     if m:
@@ -404,6 +415,51 @@ def parse_target(url):
     if m:
         return "video", m.group(1)
     return "unknown", ""
+
+
+def _step_source_xhs(cfg, dep, log, work, src, urls, raw):
+    """小红书来源：分享链接/笔记ID → items.json + collection_full.json。
+
+    与抖音同构，只是解析脚本换成 scripts/xhs_resolve.js。
+    注意：小红书视频笔记必须带有效 xsec_token；token 过期/被风控时脚本会报错退出。
+    """
+    node = dep.get("node")
+    if not node:
+        return {"ok": False, "error": "未找到 node.exe，无法解析小红书链接"}
+    _ensure_chrome(cfg, dep, log, work)
+    env = dict(os.environ)
+    # 小红书脚本自己探测「已登录小红书」的 CDP 端口：抖音用的 9222 往往没登录小红书
+    env.pop("CDP_PORT", None)
+    env.update({"NOTE_URLS": ",".join(urls),
+                "WORK_DIR": str(work), "REFERER": "https://www.xiaohongshu.com/"})
+    log("解析小红书笔记（%d 条链接）…" % len(urls))
+    r = subprocess.run([node, str(PIPELINE_DIR / "scripts" / "xhs_resolve.js")],
+                       cwd=str(work), env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=900)
+    for line in (r.stdout or "").strip().splitlines()[-12:]:
+        log("  " + line)
+    meta = work / "collection_full.json"
+    if r.returncode != 0 or not meta.is_file():
+        tail = (r.stderr or r.stdout or "").strip().splitlines()[-3:]
+        return {"ok": False, "error": "小红书解析失败：%s。请确认链接带有效 xsec_token、"
+                                      "且抓取用的 Chrome 能正常打开小红书（可能需扫码登录）" % (" / ".join(tail) or "无输出")}
+    data = json.loads(meta.read_text(encoding="utf-8"))
+    if not data:
+        return {"ok": False, "error": "小红书清单为空：链接的 token 可能已过期，或被风控拦截"}
+    items = []
+    for m in data:
+        items.append({"index": int(m.get("index") or len(items) + 1), "id": str(m["id"]),
+                      "title": safe_name(m.get("desc") or m.get("title") or ("笔记%d" % len(items))),
+                      "media": None, "transcript": None, "chars": 0,
+                      "duration_ms": m.get("duration_ms")})
+    save_items(work, items)
+    (work / "source.json").write_text(json.dumps(
+        {"kind": "url", "platform": "xhs", "raw": raw, "urls": urls, "count": len(items)},
+        ensure_ascii=False, indent=2), encoding="utf-8")
+    log("共 %d 条 → items.json（小红书）" % len(items))
+    vcnt = sum(1 for m in data if m.get("has_video"))
+    return {"ok": True, "kind": "xhs", "total": len(items), "videos": vcnt,
+            "art": {"path": str(work / "items.json"), "label": "清单文件",
+                    "count": len(items), "sample": "index.html 里的「查看清单」可预览"}}
 
 
 def step_source(cfg, dep, log):
@@ -441,9 +497,25 @@ def step_source(cfg, dep, log):
     if not raw.strip():
         return {"ok": False, "error": "还没填写来源。请在运行页顶部「数据来源」里粘贴分享链接，"
                                       "或切换为「本地视频目录」"}
-    referer = src.get("referer") or "https://www.douyin.com/"
     urls = _extract_urls(raw)
+
+    # ---- 小红书平台分支 ----
+    # 只要来源里出现小红书链接就走这条；抖音路径保持原样、一字不改。
+    if any(detect_platform(u) == "xhs" for u in urls):
+        return _step_source_xhs(cfg, dep, log, work, src, urls, raw)
+
+    referer = src.get("referer") or "https://www.douyin.com/"
     if not urls:
+        # 抖音「口令」分享（##XXXX##[抖音口令]）不含 http 链接，浏览器无法离线还原。
+        # 明确告诉用户去复制真正的链接，而不是报含糊的「没找到链接」。
+        code = re.search(r"##([A-Za-z0-9_-]{4,32})##\s*\[抖音口令\]", raw)
+        if code or "抖音口令" in raw:
+            token = ("（%s）" % code.group(1)) if code else ""
+            return {"ok": False,
+                    "error": "检测到抖音口令%s，但这段口令里没有 http 链接，本地无法离线还原。"
+                             "请在抖音里打开该合集 → 分享 → 复制链接，"
+                             "粘贴带 v.douyin.com 或 www.douyin.com/collection/ 的链接后再运行。"
+                             % token}
         return {"ok": False, "error": "这段文字里没有找到可用的链接（应以 http:// 或 https:// 开头）"}
 
     mix_ids, video_ids, bad = [], [], []
@@ -465,6 +537,37 @@ def step_source(cfg, dep, log):
         return {"ok": False, "error": "无法识别这些链接。目前支持抖音单条视频、合集/收藏夹链接，"
                                       "或改用本地视频目录模式。首个链接：%s" % (bad[0] if bad else urls[0])}
 
+    # 单条视频链接若属于某个合集，先解析出 mix_id，按合集整体抓（否则只会下 1 条）
+    if video_ids:
+        node = dep.get("node")
+        if node:
+            _ensure_chrome(cfg, dep, log, work)
+            env = dict(os.environ)
+            env.update({"VIDEO_IDS": ",".join(video_ids), "CDP_PORT": str(dep["cdp_port"]),
+                        "WORK_DIR": str(work)})
+            log("检查单条视频是否属于合集…")
+            try:
+                r = subprocess.run([node, str(PIPELINE_DIR / "scripts" / "resolve_mix.js")],
+                                   cwd=str(work), env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=900)
+                for line in (r.stdout or "").strip().splitlines():
+                    if line.startswith(("MIX ", "SINGLE ")):
+                        log("  " + line)
+                mf = work / "mix_resolve.json"
+                if mf.is_file():
+                    res = json.loads(mf.read_text(encoding="utf-8"))
+                    promoted = []
+                    for vid in list(video_ids):
+                        mi = (res.get(vid) or {}).get("mix_id")
+                        if mi:
+                            if mi not in mix_ids:
+                                mix_ids.append(mi)
+                            video_ids.remove(vid)
+                            promoted.append(vid)
+                    if promoted:
+                        log("其中 %d 条属于合集，已改为按合集整体抓取" % len(promoted))
+            except Exception as e:
+                log("合集解析失败（继续按单条处理）：%s" % e)
+
     raw_list = []
     if mix_ids:
         node = dep["node"]
@@ -477,7 +580,7 @@ def step_source(cfg, dep, log):
                     "REFERER": referer})
         log("抓取合集清单（%d 个合集）…" % len(mix_ids))
         r = subprocess.run([node, str(PIPELINE_DIR / "scripts" / "fetch_all.js")],
-                           cwd=str(work), env=env, capture_output=True, text=True, timeout=3600)
+                           cwd=str(work), env=env, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=3600)
         tail = (r.stdout or "").strip().splitlines()[-3:]
         log("清单抓取 rc=%d | %s" % (r.returncode, " / ".join(tail)))
         meta = work / "collection_full.json"
@@ -535,7 +638,9 @@ def _ensure_chrome(cfg, dep, log, work):
     except Exception:
         pass
     log("启动 CDP Chrome …")
-    profile = str(Path(work) / "cdp_profile")
+    # 抖音风控会把被标记的 profile 打成「验证码中间页」，此时换全新 profile 才管用。
+    # 旧 cdp_profile 已中招，保留仅作参考；默认使用较新的 cdp_profile_fresh。
+    profile = str(Path(work) / "cdp_profile_fresh")
     subprocess.Popen([chrome, "--headless=new", "--no-sandbox", "--disable-gpu",
                       "--disable-dev-shm-usage", "--remote-debugging-port=%s" % port,
                       "--user-data-dir=%s" % profile, "--no-first-run", "about:blank"],
@@ -697,8 +802,20 @@ def step_download(cfg, dep, log):
         return {"ok": False, "error": "未找到 node.exe，无法下载"}
     _ensure_chrome(cfg, dep, log, work)
     # 每次按当前清单重写，避免上一轮任务留下的旧条目让下载数量对不上
+    # 小红书需保留 source_url / has_video / xsec_token（下载脚本据此回页面取地址）
     meta = work / "collection_full.json"
-    data = [{"index": it["index"], "id": it["id"], "desc": it.get("title", "")} for it in items]
+    try:
+        _old = {str(x["id"]): x for x in json.loads(meta.read_text(encoding="utf-8"))}
+    except Exception:
+        _old = {}
+    data = []
+    for it in items:
+        row = {"index": it["index"], "id": it["id"], "desc": it.get("title", "")}
+        prev = _old.get(str(it["id"]), {})
+        for k in ("source_url", "has_video", "xsec_token", "author", "duration_ms"):
+            if k in prev:
+                row[k] = prev[k]
+        data.append(row)
     meta.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     total = len(data)
     batch = max(1, int(cfg["download"].get("batch", 20)))
@@ -707,13 +824,32 @@ def step_download(cfg, dep, log):
                 "PY": dep["python"], "CURL": dep["curl"],
                 "REFERER": cfg["task"]["source"].get("referer") or "https://www.douyin.com/"})
 
+    # 平台分发：小红书用 xhs_download.js，抖音保持 download_v5.js
+    sf = work / "source.json"
+    platform = "douyin"
+    try:
+        platform = json.loads(sf.read_text(encoding="utf-8")).get("platform", "douyin") if sf.is_file() else "douyin"
+    except Exception:
+        platform = "douyin"
+    if platform == "xhs":
+        # 小红书脚本自己探测登录态端口，别把抖音的 cdp_port 硬塞进去
+        env.pop("CDP_PORT", None)
+    if platform == "xhs":
+        env["REFERER"] = "https://www.xiaohongshu.com/"
+    download_script = "xhs_download.js" if platform == "xhs" else "download_v5.js"
+    log("下载脚本：%s（平台 %s）" % (download_script, platform))
+
     n = got
     tries = 0
     while n < total:
-        env2 = dict(env, START="0", LIMIT=str(min(batch, total)))
+        # START 必须指向第一条缺媒体的条目；写死 0 会让第二批反复跳过已下完的前 batch 条，
+        # 后面的条目永远不被尝试，最后被误报成「下载失败」。
+        next_i = next((i for i, it in enumerate(items)
+                       if not (it.get("media") and Path(it["media"]).is_file())), total)
+        env2 = dict(env, START=str(next_i), LIMIT=str(min(batch, total - next_i)))
         log("下载第 %d 批（已有 %d/%d）…" % (n // batch + 1, n, total))
-        r = subprocess.run([node, str(PIPELINE_DIR / "scripts" / "download_v4.js")],
-                           cwd=str(work), env=env2, capture_output=True, text=True,
+        r = subprocess.run([node, str(PIPELINE_DIR / "scripts" / download_script)],
+                           cwd=str(work), env=env2, capture_output=True, text=True, encoding='utf-8', errors='replace',
                            timeout=3600)
         tail = (r.stdout or "").strip().splitlines()[-2:]
         err_tail = (r.stderr or "").strip().splitlines()[-2:]
@@ -765,7 +901,7 @@ def _ffmpeg_diag(src, log):
         r = subprocess.run([ff, "-hide_banner", "-loglevel", "error", "-y", "-nostdin",
                             "-i", str(src),
                             "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
-                           stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding='utf-8', errors='replace')
         log("    诊断：ffmpeg rc=%d 产出=%s 错误=%s" % (
             r.returncode, wav.is_file(),
             (r.stderr or "").strip()[-300:] or "（无输出）"))

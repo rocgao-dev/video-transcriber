@@ -57,6 +57,18 @@ const FETCH_PAGE = (mixid, cursor) => `(async()=>{
   if (!tab) { console.error('FAIL 无可用 CDP 标签页'); process.exit(1); }
   const c = await CDP.connect(tab.webSocketDebuggerUrl);
 
+  // 必须落在 douyin 源，否则页面内 fetch 跨域被拦（合集列表会抓空）
+  const here = await c.eval('location.href').catch(() => '');
+  if (!here || !here.includes('douyin.com')) {
+    await c.send('Page.enable');
+    await c.send('Page.navigate', { url: 'https://www.douyin.com/' });
+    for (let i = 0; i < 20; i++) {
+      await sleep(500);
+      const h = await c.eval('location.href').catch(() => '');
+      if (h && h.includes('douyin.com')) break;
+    }
+  }
+
   let all = [], seen = new Set();
   for (const MIX of MIXES) {
     let cursor = 0, page = 0, hasMore = true;
